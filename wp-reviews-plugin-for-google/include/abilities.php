@@ -217,18 +217,27 @@ return [
 private function getConnectBusinessDefinition()
 {
 
-
 return [
 'label' => 'Connect Google business',
-'description' => 'Returns the admin page link and the instructions of connecting the Google business. Connecting is done in a browser on an admin page, not by this ability: an AI agent controlling a web browser can do it together with the site owner, who signs in to the WordPress admin in that browser or connects the business on their own; otherwise the site owner does it and tells you when it is done. Call get-status afterwards to check the connection.',
+'description' => 'Connects the Google business of the site owner to the free widget and downloads its latest reviews. Give query (the name of the business with its city, or a Google Maps link) or place_id (of a candidate of a previous call, or a known Google place ID). If exactly one business matches, it is connected right away; if more match, the candidates are returned: ask the site owner which one is theirs and call this ability again with its place_id. Replacing the connected business needs "confirm": true. If the business cannot be connected automatically, the result gives the admin page link and the instructions for the site owner. Without input only the connection state and the link are returned.',
+'input_schema' => $this->getInputSchema([
+'query' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 200, 'description' => 'Name of the business with its city, or a Google Maps link of it.'],
+'place_id' => ['type' => 'string', 'pattern' => '^[A-Za-z0-9_-]+$', 'maxLength' => 255, 'description' => 'Google place ID of the business.'],
+'confirm' => $this->getConfirmSchema(),
+], []),
 'output_schema' => $this->getObjectSchema([
-'status' => ['type' => 'string', 'enum' => ['already_connected', 'manual_step_required']],
+'status' => ['type' => 'string', 'enum' => ['connected', 'needs_selection', 'already_connected', 'needs_confirmation', 'manual_step_required']],
 'message' => ['type' => 'string'],
 'connect_url' => ['type' => 'string'],
 'business' => $this->getBusinessSchema(),
+'candidates' => ['type' => 'array', 'items' => $this->getObjectSchema([
+'place_id' => ['type' => 'string'],
+'name' => ['type' => 'string'],
+'address' => ['type' => 'string'],
+])],
 ]),
-'execute_callback' => [$this, 'getConnectBusiness'],
-'meta' => ['annotations' => self::$readAnnotations],
+'execute_callback' => [$this, 'connectGoogleBusiness'],
+'meta' => ['annotations' => self::$updateAnnotations],
 ];
 }
 private function getDisconnectBusinessDefinition()
@@ -685,14 +694,82 @@ public function getConnectBusiness()
 $url = $this->getAdminUrls()['connect'];
 if ($this->plugin->is_noreg_linked()) {
 
-
-$message = 'The Google business is already connected. To connect another one, disconnect it first with '.$this->getNamespace().'/disconnect-business.';
+$message = 'The Google business is already connected. To connect another one, call this ability with its name or place ID and "confirm": true.';
 return ['status' => 'already_connected', 'message' => $message, 'connect_url' => $url, 'business' => $this->getBusiness()];
 }
 return ['status' => 'manual_step_required', 'message' => $this->getConnectInstructions(), 'connect_url' => $url, 'business' => null];
 }
 
-
+public function connectGoogleBusiness($input)
+{
+$search = array_filter([
+'query' => isset($input['query']) ? trim((string)$input['query']) : '',
+'place_id' => isset($input['place_id']) ? trim((string)$input['place_id']) : '',
+], 'strlen');
+if ([] === $search) {
+return $this->getConnectBusiness();
+}
+if (2 === count($search)) {
+return new WP_Error('trustindex_invalid_input', 'Give query or place_id, not both.', ['status' => 400]);
+}
+$replacementResult = $this->getReplacementResult($search, $input);
+return null === $replacementResult ? $this->getGoogleConnectResult($this->plugin->requestGoogleConnect($search)) : $replacementResult;
+}
+private function getReplacementResult($search, $input)
+{
+if (!$this->plugin->is_noreg_linked()) {
+return null;
+}
+if (isset($search['place_id']) && $this->isConnectedBusiness(['id' => $search['place_id']])) {
+return $this->getConnectResult('already_connected', 'This Google business is already connected.', []);
+}
+if ($this->isConfirmed($input)) {
+return null;
+}
+$message = sprintf('The Google business "%s" is already connected. Connecting another one replaces it with its reviews, and the widget has to be set up again. %s', $this->getBusiness()['name'], self::$confirmRequest);
+return $this->getConnectResult('needs_confirmation', $message, []);
+}
+private function getGoogleConnectResult($response)
+{
+$status = is_array($response) && isset($response['status']) ? $response['status'] : '';
+if ('connected' === $status && isset($response['place']) && is_array($response['place'])) {
+return $this->saveGoogleBusiness($response['place']);
+}
+if ('needs_selection' === $status) {
+$candidates = isset($response['candidates']) && is_array($response['candidates']) ? $response['candidates'] : [];
+return $this->getConnectResult('needs_selection', 'More Google businesses match. Ask the site owner which one is theirs, then call this ability again with its place_id.', $candidates);
+}
+$reason = 'not_found' === $status ? 'No Google business was found, so it could not be connected automatically.' : 'The Google business could not be connected automatically.';
+return $this->getConnectResult('manual_step_required', $reason.' '.$this->getConnectInstructions(), []);
+}
+private function saveGoogleBusiness($place)
+{
+$pageDetails = $this->plugin->sanitizePageDetails($this->plugin->pickPlaceData($place));
+$isConnectedBusiness = $this->isConnectedBusiness($pageDetails);
+if ($this->plugin->is_noreg_linked() && !$isConnectedBusiness) {
+$this->plugin->getWidgetSettings()->disconnect();
+}
+$reviewCount = isset($pageDetails['reviews']) ? count($pageDetails['reviews']) : 0;
+$this->plugin->connectPage($pageDetails);
+$nextStep = $isConnectedBusiness ? '' : sprintf(' Set up the widget with %s/configure-widget.', $this->getNamespace());
+return $this->getConnectResult('connected', sprintf('The Google business is connected, %d of its latest reviews are downloaded.', $reviewCount).$nextStep, []);
+}
+private function isConnectedBusiness($pageDetails)
+{
+$connectedPageDetails = $this->plugin->getPageDetails();
+return isset($connectedPageDetails['id'], $pageDetails['id']) && (string)$connectedPageDetails['id'] === (string)$pageDetails['id'];
+}
+private function getConnectResult($status, $message, $candidates)
+{
+$candidates = array_map(function ($candidate) {
+return [
+'place_id' => isset($candidate['place_id']) ? sanitize_text_field((string)$candidate['place_id']) : '',
+'name' => isset($candidate['name']) ? sanitize_text_field((string)$candidate['name']) : '',
+'address' => isset($candidate['address']) ? sanitize_text_field((string)$candidate['address']) : '',
+];
+}, array_filter($candidates, 'is_array'));
+return ['status' => $status, 'message' => $message, 'connect_url' => $this->getAdminUrls()['connect'], 'business' => $this->getBusiness(), 'candidates' => array_values($candidates)];
+}
 public function disconnectBusiness($input)
 {
 if (!$this->plugin->is_noreg_linked()) {
@@ -978,8 +1055,7 @@ private function getNextSteps($step, $locations)
 $namespace = $this->getNamespace();
 if (0 === $step) {
 
-
-return ['Connect the Google business in a browser, together with the site owner: '.$namespace.'/connect-business returns the link and the instructions. Then call '.$namespace.'/get-status again.'];
+return ['Connect the Google business with '.$namespace.'/connect-business: give the name of the business with its city, a Google Maps link or its place ID.'];
 }
 if (4 > $step) {
 return ['Set up the widget with '.$namespace.'/configure-widget (the layouts and the options are listed by '.$namespace.'/get-widget-settings).'];

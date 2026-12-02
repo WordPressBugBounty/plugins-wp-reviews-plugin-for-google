@@ -297,8 +297,30 @@ delete_option($this->get_option_name('review-download-inprogress'));
 delete_option($this->get_option_name('review-manual-download'));
 }
 }
-
-
+public function requestGoogleConnect($search)
+{
+$tokenOptionName = $this->get_option_name('review-download-token');
+$previousToken = get_option($tokenOptionName);
+$token = wp_generate_password(32, false);
+update_option($tokenOptionName, $token, false);
+$response = wp_remote_post("https://admin.trustindex.io/" . 'api/connectGoogleBusiness', [
+'timeout' => 60,
+'body' => array_merge($search, ['wp_site_url' => $this->getConnectWebhookUrl(), 'wp_site_token' => $token, 'trigger' => 'ai', 'version' => $this->getVersion()]),
+]);
+$result = is_wp_error($response) || 200 !== (int)wp_remote_retrieve_response_code($response) ? null : json_decode(wp_remote_retrieve_body($response), true);
+$isConnected = is_array($result) && isset($result['status']) && 'connected' === $result['status'];
+if (!$isConnected && false === $previousToken) {
+delete_option($tokenOptionName);
+}
+else if (!$isConnected) {
+update_option($tokenOptionName, $previousToken, false);
+}
+return is_array($result) ? $result : new WP_Error('trustindex_connect_failed', 'The Trustindex server could not connect the business.', ['status' => 502]);
+}
+private function getConnectWebhookUrl()
+{
+return set_url_scheme($this->getWebhookUrl(), wp_parse_url(get_option('siteurl'), PHP_URL_SCHEME));
+}
 public function save_reviews($tmp)
 {
 global $wpdb;
@@ -1133,7 +1155,7 @@ if ($email = $this->getNotificationParam($type, 'email', get_option('admin_email
 $msg = $this->getNotificationEmailContent($type);
 if ($msg['subject'] && $msg['message']) {
 try {
-wp_mail($email, $msg['subject'], $msg['message'], [ 'Content-Type: text/html; charset=UTF-8' ], [ '' ]);
+wp_mail($email, $msg['subject'], $msg['message'], [ 'Content-Type: text/html; charset=UTF-8' ]);
 }
 catch(Exception $e) { }
 }
@@ -1295,7 +1317,7 @@ $className = 'TrustindexPlugin_' . $forcePlatform;
 if (!class_exists($className)) {
 return wp_kses_post($this->frontEndErrorForAdmins(ucfirst($forcePlatform) . ' plugin is not active or not found!'));
 }
-$chosedPlatform = new $className($forcePlatform, $filePath, "do-not-care-15.0", "do-not-care-Widgets for Google Reviews", "do-not-care-Google");
+$chosedPlatform = new $className($forcePlatform, $filePath, "do-not-care-15.1", "do-not-care-Widgets for Google Reviews", "do-not-care-Google");
 $chosedPlatform->setNotificationParam('not-using-no-widget', 'active', false);
 if (!$chosedPlatform->is_noreg_linked()) {
 /* translators: %s: Platform name */
@@ -6868,7 +6890,11 @@ return $html;
 }
 private function parseReviewText($text)
 {
-return wp_kses_post(preg_replace('/\r\n|\r|\n/', "\n", trim(html_entity_decode($text, ENT_HTML5 | ENT_QUOTES))));
+do {
+$encodedText = $text;
+$text = html_entity_decode($text, ENT_HTML5 | ENT_QUOTES, 'UTF-8');
+} while ($text !== $encodedText);
+return wp_kses_post(preg_replace('/\r\n|\r|\n/', "\n", trim($text)));
 }
 private function getProfileImageUrl($imageUrl, $layoutId, $sizeMultiply = 1) {
 
@@ -7068,12 +7094,11 @@ return '<' === $match[0][0] ? $match[0] : '&#10;';
 private static $widgetHtmlWrapper = '<pre class="ti-widget" hidden style="display: none">';
 private function prepareWidgetHtmlForFrontend($html)
 {
-$html = preg_replace_callback('/<img\s[^>]*>/i', function ($match) {
-if (preg_match('/\sclass="[^"]*"/i', $match[0])) {
-return preg_replace('/\sclass="([^"]*)"/i', ' class="$1 skip-lazy"', $match[0], 1);
+$imageTagPattern = '/<img\s[^>]*>/i';
+$html = preg_replace_callback($imageTagPattern, [$this, 'addSkipLazyClass'], $html);
+if ($this->isDelayLoadEnabled($html)) {
+$html = preg_replace_callback($imageTagPattern, [$this, 'deferImageSources'], $html);
 }
-return preg_replace('/^<img\s/i', '<img class="skip-lazy" ', $match[0], 1);
-}, $html);
 $html = $this->collapseMarkupLineBreaks($html);
 $styleBlocks = [];
 $html = preg_replace_callback('/<style\b[^>]*>.*?<\/style>/is', function ($match) use (&$styleBlocks) {
@@ -8671,6 +8696,29 @@ global $wpdb;
 $tableName = $this->get_tablename('views');
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 return (int) $wpdb->get_var($wpdb->prepare('SELECT SUM(viewed) FROM %i WHERE DATEDIFF(NOW(), date) <= %d', $tableName, $days));
+}
+
+
+
+private function addSkipLazyClass(array $imageTagMatch): ?string
+{
+$classAttributePattern = '/\sclass="([^"]*)"/i';
+if (1 === preg_match($classAttributePattern, $imageTagMatch[0])) {
+return preg_replace($classAttributePattern, ' class="$1 skip-lazy"', $imageTagMatch[0], 1);
+}
+$imageTagOpeningPattern = '/^<img\s/i';
+return preg_replace($imageTagOpeningPattern, '<img class="skip-lazy" ', $imageTagMatch[0], 1);
+}
+private function isDelayLoadEnabled(?string $html): bool
+{
+$delayLoadRootPattern = '/^\s*<div\b[^>]*\sdata-delay-load="1"/i';
+return null !== $html && 1 === preg_match($delayLoadRootPattern, $html);
+}
+
+private function deferImageSources(array $imageTagMatch): ?string
+{
+$sourceAttributePattern = '/(\s)src(set)?=(["\'])/i';
+return preg_replace($sourceAttributePattern, '$1data-imgurl$2=$3', $imageTagMatch[0]);
 }
 }
 ?>

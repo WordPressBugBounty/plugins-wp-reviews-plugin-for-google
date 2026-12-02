@@ -9,7 +9,7 @@ Author: Trustindex.io <support@trustindex.io>
 Author URI: https://www.trustindex.io/
 Contributors: trustindex
 License: GPLv2 or later
-Version: 15.0
+Version: 15.1
 Requires at least: 6.2
 Requires PHP: 7.2
 Text Domain: wp-reviews-plugin-for-google
@@ -22,7 +22,7 @@ Copyright 2019 Trustindex Kft (email: support@trustindex.io)
 defined( 'ABSPATH' ) or die( 'No script kiddies please!' );
 require_once plugin_dir_path(__FILE__) . 'include' . DIRECTORY_SEPARATOR . 'cache-plugin-filters.php';
 require_once plugin_dir_path(__FILE__) . 'trustindex-plugin.class.php';
-$trustindex_pm_google = new TrustindexPlugin_google("google", __FILE__, "15.0", "Widgets for Google Reviews", "Google");
+$trustindex_pm_google = new TrustindexPlugin_google("google", __FILE__, "15.1", "Widgets for Google Reviews", "Google");
 $pluginManager = 'TrustindexPlugin_google';
 $pluginManagerInstance = $trustindex_pm_google;
 add_action('admin_init', function() { ob_start(); });
@@ -105,7 +105,7 @@ ob_start([$pluginManagerInstance, 'removeWidgetHtmlWrappers']);
 }, 1001);
 }
 add_filter('style_loader_tag', function($tag, $handle) use($pluginManagerInstance) {
-if (0 !== strpos($handle, 'trustindex-widget-css-')) {
+if (0 !== strpos($handle, 'trustindex-widget-css-') || false !== strpos($handle, ',')) {
 return $tag;
 }
 return $pluginManagerInstance->addOptimizerOptOutAttributes($pluginManagerInstance->preloadWidgetStylesheetTag($tag));
@@ -184,7 +184,13 @@ add_action('admin_notices', 'ti_woocommerce_notice');
 }
 
 
-
+add_action('wp_ajax_nopriv_'. $pluginManagerInstance->getWebhookAction(), function() use ($pluginManagerInstance) {
+// phpcs:ignore WordPress.Security.NonceVerification.Missing
+$token = isset($_POST['token']) ? sanitize_text_field(wp_unslash($_POST['token'])) : '';
+$connectToken = get_option($pluginManagerInstance->get_option_name('review-download-token'));
+echo '' !== $token && is_string($connectToken) && hash_equals($connectToken, $token) ? esc_html($token) : '0';
+exit;
+});
 add_action('admin_notices', function() use ($pluginManager, $pluginManagerInstance) {
 if (!current_user_can($pluginManager::$permissionNeeded)) {
 return;
