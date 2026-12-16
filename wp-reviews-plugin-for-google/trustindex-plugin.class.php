@@ -1317,7 +1317,7 @@ $className = 'TrustindexPlugin_' . $forcePlatform;
 if (!class_exists($className)) {
 return wp_kses_post($this->frontEndErrorForAdmins(ucfirst($forcePlatform) . ' plugin is not active or not found!'));
 }
-$chosedPlatform = new $className($forcePlatform, $filePath, "do-not-care-15.1", "do-not-care-Widgets for Google Reviews", "do-not-care-Google");
+$chosedPlatform = new $className($forcePlatform, $filePath, "do-not-care-15.2", "do-not-care-Widgets for Google Reviews", "do-not-care-Google");
 $chosedPlatform->setNotificationParam('not-using-no-widget', 'active', false);
 if (!$chosedPlatform->is_noreg_linked()) {
 /* translators: %s: Platform name */
@@ -5134,8 +5134,8 @@ private static $widget_footer_filter_texts = array (
  ),
  'hi' => 
  array (
- 'star' => 'मैन्युअल रूप से चुनी गई समीक्षाएँ दिखाई जा रही हैं',
- 'latest' => 'हमारी सबसे पुरानी समीक्षाएँ दिखा रहा हूँ',
+ 'star' => 'केवल RATING_STAR_FILTER स्टार समीक्षाएँ दिखा रहा है',
+ 'latest' => 'हमारी नवीनतम समीक्षाएँ दिखा रहा हूँ',
  ),
  'hr' => 
  array (
@@ -5145,7 +5145,7 @@ private static $widget_footer_filter_texts = array (
  'hu' => 
  array (
  'star' => 'Csak RATING_STAR_FILTER csillagos vélemények láthatók',
- 'latest' => 'Legkorábbi véleményeink láthatók',
+ 'latest' => 'Legújabb véleményeink láthatók',
  ),
  'hy' => 
  array (
@@ -6691,7 +6691,7 @@ public static $widget_top_rated_titles = array (
  'el' => 'Κορυφαία βαθμολογία <br /> webshop %date%',
  'es' => 'Tienda web mejor <br /> valorada %date%',
  'et' => 'Kõrgeimalt hinnatud <br /> veebipood %date%',
- 'fa' => 'متجر الويب <br />الأعلى تقييمًا لعام %date%',
+ 'fa' => 'فروشگاه اینترنتی با بالاترین امتیاز <br /> %date%',
  'fi' => 'Parhaaksi arvioitu <br /> verkkokauppa %date%',
  'fr' => 'Boutique en ligne la <br /> mieux notée en %date%',
  'gd' => 'Bùth lìn aig an <br /> ìre as àirde %date%',
@@ -7836,7 +7836,7 @@ $ratingTextUcfirst,
 esc_url($image2xUrl).' 2x',
 esc_url($imageUrl),
 $this->get_platform_name($this->getShortName(), $pageDetails['id']),
-$this->get_rating_stars($this->is_ten_scale_rating_platform() ? $ratingScore / 2 : $ratingScore, $showStars),
+$this->get_rating_stars($this->getSummaryStarScore($ratingScore), $showStars),
 '<div class="ti-small-logo"><img src="'.$this->get_plugin_file_url('static/img/platform/logo.svg').'" alt="'.ucfirst($this->getShortName()).'" width="150" height="25" loading="lazy"></div>',
 '<img class="ti-platform-icon" src="https://cdn.trustindex.io/assets/platform/'.ucfirst($this->getShortName()).'/icon.svg" alt="'.ucfirst($this->getShortName()).'" width="20" height="20" loading="lazy" />',
 '<div class="ti-profile-images">'.$profileImageListForButton.'</div>',
@@ -8223,6 +8223,14 @@ $text .= preg_replace('/f(\.svg)?"/', 'e$1"', str_replace('%star-number%', $si, 
 }
 return $text;
 }
+private function getSummaryStarScore($ratingScore)
+{
+$scale = $this->is_ten_scale_rating_platform() ? 2 : 1;
+if (4.5 < round((float)$ratingScore, 1) / $scale) {
+return 5;
+}
+return (float)$ratingScore / $scale;
+}
 private function getRandomReviews($count = 9)
 {
 $exampleReviews = null;
@@ -8516,15 +8524,11 @@ return $rating;
 }
 public static function is_amp_active()
 {
-if (!function_exists('get_plugins')) {
+if (!function_exists('is_plugin_active')) {
 require_once ABSPATH . 'wp-admin' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'plugin.php';
 }
-$amp_plugin_keys = [
-'accelerated-mobile-pages/accelerated-moblie-pages.php',
-'amp/amp.php'
-];
-foreach (get_plugins() as $key => $plugin) {
-if (in_array($key, $amp_plugin_keys) && is_plugin_active($key)) {
+foreach (['amp/amp.php', 'accelerated-mobile-pages/accelerated-moblie-pages.php'] as $pluginFile) {
+if (is_plugin_active($pluginFile) && file_exists(WP_PLUGIN_DIR . '/' . $pluginFile)) {
 return true;
 }
 }

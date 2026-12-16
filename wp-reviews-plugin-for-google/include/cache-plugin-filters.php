@@ -97,31 +97,13 @@ return 0 === strpos($handle, 'trustindex-widget-css-') ? false : $doConcat;
 }, 10, 2);
 add_filter('script_loader_tag', function($tag) {
 if (strpos($tag, 'trustindex') !== false && strpos($tag, '/loader') !== false) {
-$tag = preg_replace('/ (crossorigin|integrity|consent-required|consent-by|consent-id)=[\'"][^\'"]+[\'"]/m', '', $tag);
-$tag = str_replace([
-'consent-original-src-_',
-'consent-original-type-_',
-'type="application/consent"',
-], [
-'src',
-'type',
-'',
-], $tag);
+$tag = preg_replace('/ (crossorigin|integrity)=[\'"][^\'"]+[\'"]/m', '', $tag);
 }
 return $tag;
 }, 9999999);
 add_filter('style_loader_tag', function($tag) {
 if (strpos($tag, 'trustindex') !== false && (strpos($tag, '/assets/widget-presetted-css/') !== false || strpos($tag, '/ti-preview-box.css') !== false)) {
-$tag = preg_replace('/ (crossorigin|integrity|consent-required|consent-by|consent-id)=[\'"][^\'"]+[\'"]/m', '', $tag);
-$tag = str_replace([
-'consent-original-src-_',
-'consent-original-type-_',
-'type="application/consent"',
-], [
-'src',
-'type',
-'',
-], $tag);
+$tag = preg_replace('/ (crossorigin|integrity)=[\'"][^\'"]+[\'"]/m', '', $tag);
 }
 return $tag;
 }, 9999999);

@@ -57,7 +57,7 @@ jQuery(document).ready(function($) {
 				page_id: $('#ti-noreg-page-id').val().trim(),
 				access_token: $('#ti-noreg-access-token').length ? $('#ti-noreg-access-token').val() : "",
 				webhook_url: $('#ti-noreg-webhook-url').val(),
-				email: $('#ti-noreg-email').val(),
+				
 				token: $('#ti-noreg-connect-token').val(),
 				version: $('#ti-noreg-version').val()
 			});
